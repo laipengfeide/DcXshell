@@ -1,13 +1,15 @@
 //! 局域网互传：UDP 广播发现 + TCP 流式传输。
 //!
-//! 发现：每 3 秒向 255.255.255.255:45454 广播一条公告（设备标识、显示名、IP、传输端口），
-//! 同时监听该端口收集同网段其他实例的公告，10 秒没有更新即视为离线。
+//! 发现：每 3 秒向本机每块网卡的子网广播地址（如 192.168.30.255）发一条公告（设备标识、
+//! 显示名、IP、传输端口），并额外单播给已认识的在线用户；同时监听 45454 收集同网段
+//! 其他实例的公告，10 秒没有更新即视为离线。只发 255.255.255.255 时出接口由路由表决定，
+//! 多网卡/虚拟网卡机器上广播会走错网卡，导致对端看不见本机（单向可见）。
 //! 传输：对方通过 TCP 45455 直连，接收方确认后发送方按 64KB 分块流式写出，
 //! 长度全程使用 u64，不把整个文件读进内存；末尾附 sha256 供接收方校验。
 
 use std::{
     collections::HashMap,
-    net::{Ipv4Addr, SocketAddr, UdpSocket},
+    net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -280,11 +282,15 @@ impl LanState {
     // -----------------------------------------------------------------
 
     fn run_discovery(self: Arc<Self>) {
-        let socket = match UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)) {
-            Ok(s) => s,
-            Err(err) => {
-                eprintln!("[lan] failed to bind discovery port: {err}");
-                return;
+        let socket = loop {
+            match UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)) {
+                Ok(s) => break s,
+                Err(err) => {
+                    // 端口被别的进程（或没退干净的旧实例）占住时不能直接放弃：
+                    // 否则发现功能会静默失效——界面照常能收文件，却永远看不到任何人。
+                    eprintln!("[lan] failed to bind discovery port: {err}");
+                    std::thread::sleep(Duration::from_secs(3));
+                }
             }
         };
         let _ = socket.set_broadcast(true);
@@ -332,8 +338,31 @@ impl LanState {
             ip,
             port: TRANSFER_PORT,
         };
-        if let Ok(bytes) = serde_json::to_vec(&msg) {
+        let Ok(bytes) = serde_json::to_vec(&msg) else {
+            return;
+        };
+
+        // 按网卡逐个发送：受限广播 255.255.255.255 的出接口由路由表决定，多网卡或有
+        // 虚拟网卡时会走错网卡；绑定到网卡地址再发到它的子网广播地址，出接口就是确定的。
+        let targets = crate::net::ipv4_broadcasts();
+        if targets.is_empty() {
+            // 拿不到网卡列表（非 Windows）时退回受限广播。
             let _ = socket.send_to(&bytes, (Ipv4Addr::BROADCAST, DISCOVERY_PORT));
+        } else {
+            for (local, broadcast) in targets {
+                if let Ok(iface) = UdpSocket::bind((local, 0)) {
+                    let _ = iface.set_broadcast(true);
+                    let _ = iface.send_to(&bytes, (broadcast, DISCOVERY_PORT));
+                }
+            }
+        }
+
+        // 再单播给已经认识的在线用户：广播被交换机/防火墙拦掉，或双方不在同一广播域时，
+        // 已经能看见对方的一侧可以主动把自己的公告直接投递过去，把单向可见补成双向。
+        for peer in self.peers() {
+            if let Ok(addr) = peer.ip.parse::<Ipv4Addr>() {
+                let _ = socket.send_to(&bytes, SocketAddrV4::new(addr, DISCOVERY_PORT));
+            }
         }
     }
 
@@ -341,10 +370,12 @@ impl LanState {
         if msg.v != VERSION || msg.device_id == self.device_id || msg.name.trim().is_empty() {
             return;
         }
-        let ip = if msg.ip.trim().is_empty() {
-            src.ip().to_string()
-        } else {
-            msg.ip
+        // 优先用收到报文时的源地址：它是这条路真正可达的地址；公告里自报的 IP 取自
+        // "默认路由那块网卡"，多网卡/虚拟网卡机器上可能是另一块网卡的地址，连不上。
+        let ip = match src.ip() {
+            IpAddr::V4(v4) if !v4.is_unspecified() && !v4.is_loopback() => v4.to_string(),
+            _ if !msg.ip.trim().is_empty() => msg.ip,
+            _ => src.ip().to_string(),
         };
         let peer = PeerView {
             id: msg.device_id,

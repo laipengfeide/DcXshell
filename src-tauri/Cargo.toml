@@ -30,6 +30,13 @@ thiserror = "1"
 bytes = "1"
 sha2 = "0.10"
 
+# 枚举本机 IPv4 网卡与子网掩码，供局域网发现按网卡发送广播（见 src/net.rs）。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+] }
+
 [features]
 custom-protocol = ["tauri/custom-protocol"]
 # 本地 SSH 测试服务（src/bin/sshtest.rs）仅在显式开启该 feature 时构建，避免随安装包分发
