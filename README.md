@@ -189,6 +189,7 @@ DcXshell/
 │  ├─ capabilities/              Tauri 权限声明
 │  └─ tauri.conf.json           应用配置与版本资源
 ├─ package.json
+├─ LICENSE                       MIT 许可证
 ├─ README.md                     中文说明（本文件）
 └─ README.en.md                  英文说明
 ```
@@ -198,3 +199,7 @@ DcXshell/
 - 依赖与构建产物（`node_modules/`、`dist/`、`src-tauri/target/`、安装包等）不纳入版本管理。
 - 若服务器缺少 `tar` / `unzip`，解压会提示先安装对应工具；zip 无 `unzip` 时需有 `python3`。
 - 首次运行会在 `%APPDATA%\com.dcxshell.app\` 下生成 `dcxshell.db`（SQLite，包含连接、审计日志、设备标识、设置项）与 `secret.key`（用于本地连接密码加密）。卸载不会删除这些数据。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源，Copyright (c) 2026 飞羽凌空 (laipengfeide)。可自由使用、修改、分发与商用，保留版权与许可声明即可。

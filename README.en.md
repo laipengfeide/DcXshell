@@ -189,6 +189,7 @@ DcXshell/
 │  ├─ capabilities/              Tauri permission declarations
 │  └─ tauri.conf.json            app config and version resources
 ├─ package.json
+├─ LICENSE                       MIT license
 ├─ README.md                     Chinese guide
 └─ README.en.md                  English guide (this file)
 ```
@@ -198,3 +199,7 @@ DcXshell/
 - Dependencies and build output (`node_modules/`, `dist/`, `src-tauri/target/`, installers, etc.) are not versioned.
 - If a server lacks `tar` / `unzip`, extraction asks you to install the tool; zip without `unzip` needs `python3`.
 - The first run creates `dcxshell.db` (SQLite, holding connections, audit logs, the device ID and settings) and `secret.key` (used to encrypt local connection passwords) under `%APPDATA%\com.dcxshell.app\`. Uninstalling does not delete them.
+
+## License
+
+Released under the [MIT License](LICENSE), Copyright (c) 2026 飞羽凌空 (laipengfeide). Free to use, modify, distribute and use commercially, provided the copyright and license notice are retained.
